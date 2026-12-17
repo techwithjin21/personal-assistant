@@ -72,6 +72,7 @@ class ScheduleAgent:
             timeout=config.llm.timeout,
         )
 
+
     def chat(self, session_id: str, user_message: str) -> dict:
         """处理一轮用户输入,返回 {"reply": str, "tool_trace": [...]}。"""
         now = datetime.now()
