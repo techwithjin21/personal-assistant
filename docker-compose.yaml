@@ -1,0 +1,32 @@
+services:
+  backend:
+    build: ./backend
+    container_name: schedule-agent-backend
+    ports:
+      - "8000:8000"
+    environment:
+      # LLM 连接信息:从同目录 .env 文件读取(compose 变量插值)
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_ENDPOINT: ${LLM_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/openai/}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
+      LLM_API_KEY: ${LLM_API_KEY:-AQ.Ab8RN6LspeSIQn_dxB-_qfP7twyuwuXXQ4fDzmwRXUVS7-ZySQ}
+    volumes:
+      # SQLite 持久化:容器重建不丢日程数据
+      - schedule-data:/app/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # rewrites 在构建期固化,代理目标指向 compose 内部网络的后端服务
+        BACKEND_URL: http://backend:8000
+    container_name: schedule-agent-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  schedule-data:

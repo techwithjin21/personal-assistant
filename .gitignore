@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+.next/
+
+# Local config & data
+backend/config.yaml
+backend/data/
+.env
+
+# Docker
+*.env
+
+# OS
+.DS_Store
