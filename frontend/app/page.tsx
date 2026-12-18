@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatResult, Schedule, ToolTrace, fetchSchedules, sendChat } from "@/lib/api";
 
 interface Message {
@@ -9,15 +9,15 @@ interface Message {
   toolTrace?: ToolTrace[];
 }
 
-/** 按日期把日程分组,方便左侧面板展示 */
-function groupByDay(schedules: Schedule[]): [string, Schedule[]][] {
+/** 按日期把日程分组 */
+function groupByDay(schedules: Schedule[]): Map<string, Schedule[]> {
   const groups = new Map<string, Schedule[]>();
   for (const s of schedules) {
     const day = s.start_time.slice(0, 10);
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day)!.push(s);
   }
-  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return groups;
 }
 
 function formatTimeRange(s: Schedule): string {
@@ -28,12 +28,120 @@ function formatTimeRange(s: Schedule): string {
   return `${start} ~ ${end}`;
 }
 
+const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+
+/** 月历视图:可翻月的网格日历,事件以小色块展示 */
+function CalendarPanel({ byDay }: { byDay: Map<string, Schedule[]> }) {
+  const today = new Date();
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() });
+
+  const weeks = useMemo(() => {
+    const { year, month } = cursor;
+    const first = new Date(year, month, 1);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    // 周一为一周起点:把 JS 的周日(0)映射到末尾
+    const leadBlanks = (first.getDay() + 6) % 7;
+    const cells: (string | null)[] = [
+      ...Array<string | null>(leadBlanks).fill(null),
+      ...Array.from({ length: daysInMonth }, (_, i) => {
+        const d = i + 1;
+        return `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      }),
+    ];
+    // 补齐最后一行
+    while (cells.length % 7 !== 0) cells.push(null);
+    const rows: (string | null)[][] = [];
+    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+    return rows;
+  }, [cursor]);
+
+  function shiftMonth(delta: number) {
+    setCursor((c) => {
+      const d = new Date(c.year, c.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+  }
+
+  const monthLabel = `${cursor.year} 年 ${cursor.month + 1} 月`;
+
+  return (
+    <div className="calendar">
+      <div className="calendar-nav">
+        <button onClick={() => shiftMonth(-1)} aria-label="上个月">‹</button>
+        <span>{monthLabel}</span>
+        <button onClick={() => shiftMonth(1)} aria-label="下个月">›</button>
+      </div>
+      <div className="calendar-weekdays">
+        {WEEKDAYS.map((w) => (
+          <div key={w}>{w}</div>
+        ))}
+      </div>
+      {weeks.map((week, i) => (
+        <div className="calendar-row" key={i}>
+          {week.map((day, j) => {
+            const events = day ? byDay.get(day) ?? [] : [];
+            return (
+              <div
+                key={j}
+                className={`calendar-cell ${day ? "" : "empty"} ${day === todayStr ? "today" : ""}`}
+              >
+                {day && <div className="calendar-daynum">{Number(day.slice(8))}</div>}
+                {events.slice(0, 2).map((s) => (
+                  <div className="calendar-event" key={s.id} title={`${formatTimeRange(s)} ${s.title}`}>
+                    {s.start_time.slice(11, 16)} {s.title}
+                  </div>
+                ))}
+                {events.length > 2 && (
+                  <div className="calendar-more">+{events.length - 2} 条</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ScheduleList({ groups }: { groups: [string, Schedule[]][] }) {
+  return (
+    <div className="schedule-list">
+      {groups.length === 0 && (
+        <div className="schedule-empty">
+          还没有日程
+          <br />
+          试着对 Agent 说「明天下午3点开会」
+        </div>
+      )}
+      {groups.map(([day, items]) => (
+        <div className="schedule-day" key={day}>
+          <div className="schedule-day-title">{day}</div>
+          {items.map((s) => (
+            <div className="schedule-card" key={s.id}>
+              <div className="time">{formatTimeRange(s)}</div>
+              <div className="title">{s.title}</div>
+              {(s.location || s.participants) && (
+                <div className="meta">
+                  {s.location && <span>📍 {s.location}</span>}
+                  {s.participants && <span>👤 {s.participants}</span>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [view, setView] = useState<"list" | "calendar">("list");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const refreshSchedules = useCallback(async () => {
@@ -81,41 +189,40 @@ export default function Home() {
     }
   }
 
-  const groups = groupByDay(schedules);
+  const byDay = useMemo(() => groupByDay(schedules), [schedules]);
+  const groups = useMemo(
+    () => [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)),
+    [byDay]
+  );
 
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="sidebar-header">
-          <h1>我的日程</h1>
+          <div className="sidebar-title-row">
+            <h1>我的日程</h1>
+            <div className="view-toggle">
+              <button
+                className={view === "list" ? "active" : ""}
+                onClick={() => setView("list")}
+              >
+                列表
+              </button>
+              <button
+                className={view === "calendar" ? "active" : ""}
+                onClick={() => setView("calendar")}
+              >
+                日历
+              </button>
+            </div>
+          </div>
           <p>共 {schedules.length} 条安排</p>
         </div>
-        <div className="schedule-list">
-          {groups.length === 0 && (
-            <div className="schedule-empty">
-              还没有日程
-              <br />
-              试着对 Agent 说「明天下午3点开会」
-            </div>
-          )}
-          {groups.map(([day, items]) => (
-            <div className="schedule-day" key={day}>
-              <div className="schedule-day-title">{day}</div>
-              {items.map((s) => (
-                <div className="schedule-card" key={s.id}>
-                  <div className="time">{formatTimeRange(s)}</div>
-                  <div className="title">{s.title}</div>
-                  {(s.location || s.participants) && (
-                    <div className="meta">
-                      {s.location && <span>📍 {s.location}</span>}
-                      {s.participants && <span>👤 {s.participants}</span>}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
+        {view === "list" ? (
+          <ScheduleList groups={groups} />
+        ) : (
+          <CalendarPanel byDay={byDay} />
+        )}
       </aside>
 
       <main className="chat">
@@ -140,7 +247,10 @@ export default function Home() {
                   <details className="tool-trace">
                     <summary>查看 Agent 的 {m.toolTrace.length} 步工具调用</summary>
                     {m.toolTrace.map((t, j) => (
-                      <pre key={j}>
+                      <pre
+                        key={j}
+                        className={t.result.startsWith("检测到时间冲突") ? "conflict" : ""}
+                      >
                         {`→ ${t.tool}(${JSON.stringify(t.args)})\n${t.result}`}
                       </pre>
                     ))}

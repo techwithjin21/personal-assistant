@@ -21,7 +21,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "add_schedule",
-            "description": "添加一条新日程。当用户表达了要安排某件事且时间信息足够时调用。",
+            "description": (
+                "添加一条新日程。当用户表达了要安排某件事且时间信息足够时调用。"
+                "如果新日程与已有日程时间重叠,本工具会拒绝直接写入并返回冲突详情,"
+                "此时必须向用户说明冲突、征求确认;只有用户明确表示仍然要添加,"
+                "才能再次调用并传 force=true。"
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -31,6 +36,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "location": {"type": "string", "description": "地点;用户未提及可不填"},
                     "participants": {"type": "string", "description": "参与人,多人用逗号分隔;用户未提及可不填"},
                     "note": {"type": "string", "description": "备注;用户未提及可不填"},
+                    "force": {
+                        "type": "boolean",
+                        "description": "是否强制添加。仅当用户明确确认过冲突仍然要添加时才能传 true,否则不要传。",
+                        "default": False,
+                    },
                 },
                 "required": ["title", "start_time"],
             },
@@ -112,6 +122,23 @@ def make_dispatcher(store: ScheduleStore) -> Callable[[str, dict[str, Any]], str
     def dispatch(name: str, args: dict[str, Any]) -> str:
         try:
             if name == "add_schedule":
+                args = dict(args)
+                force = bool(args.pop("force", False))
+                # 冲突检测(代码做确定性重叠判断;是否接受冲突交给 LLM + 用户决策)
+                if not force:
+                    overlaps = store.find_overlapping(
+                        args["start_time"], args.get("end_time")
+                    )
+                    if overlaps:
+                        lines = [
+                            "检测到时间冲突,未添加。冲突的已有日程:",
+                            *[_fmt(o) for o in overlaps],
+                            (
+                                "请向用户说明冲突情况,询问是仍然添加(确认后以 force=true 重试)、"
+                                "换一个时间,还是取消。"
+                            ),
+                        ]
+                        return "\n".join(lines)
                 item = store.add(**args)
                 return "添加成功:" + _fmt(item)
             if name == "query_schedules":
