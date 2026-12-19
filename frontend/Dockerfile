@@ -1,4 +1,4 @@
-# ---- Schedule Agent 前端镜像(多阶段构建) ----
+# ---- Personal Assistant 前端镜像(多阶段构建) ----
 # deps    -> 安装依赖(npm ci,依赖 package-lock.json)
 # builder -> next build(standalone 产物)
 # runner  -> 只带运行时文件,镜像最小

@@ -23,7 +23,7 @@ config = load_config()
 store = ScheduleStore(config.storage.db_path)
 agent = ScheduleAgent(config, store)
 
-app = FastAPI(title="Schedule Agent", version="0.1.0")
+app = FastAPI(title="Personal Assistant", version="0.1.0")
 
 # 开发期允许 Next.js dev server 跨域;生产可收紧
 app.add_middleware(

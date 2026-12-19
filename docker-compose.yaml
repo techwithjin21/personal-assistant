@@ -1,7 +1,7 @@
 services:
   backend:
     build: ./backend
-    container_name: schedule-agent-backend
+    container_name: personal-assistant-backend
     ports:
       - "8000:8000"
     environment:
@@ -21,7 +21,7 @@ services:
       args:
         # rewrites 在构建期固化,代理目标指向 compose 内部网络的后端服务
         BACKEND_URL: http://backend:8000
-    container_name: schedule-agent-frontend
+    container_name: personal-assistant-frontend
     ports:
       - "3000:3000"
     depends_on:

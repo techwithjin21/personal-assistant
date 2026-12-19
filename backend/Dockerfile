@@ -1,4 +1,4 @@
-# ---- Schedule Agent 后端镜像 ----
+# ---- Personal Assistant 后端镜像 ----
 # LLM 连接信息全部通过环境变量注入(LLM_PROVIDER/LLM_ENDPOINT/LLM_MODEL/LLM_API_KEY),
 # 不把 config.yaml 和密钥打进镜像;本地开发才用配置文件。
 

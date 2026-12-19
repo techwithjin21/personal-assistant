@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Schedule Agent",
+  title: "Personal Assistant",
   description: "自然语言日程管理 Agent",
 };
 

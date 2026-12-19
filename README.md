@@ -1,4 +1,4 @@
-# Schedule Agent — 自然语言日程管理 Agent
+# Personal Assistant — 自然语言日程管理 Agent
 
 一个以 LLM 为**推理引擎**的日程管理 Agent:用户用中文自然语言描述需求(添加 / 查询 / 修改 / 删除日程),Agent 自主决策、通过 Function Calling 调用工具完成操作,并用自然语言回复。
 
@@ -10,7 +10,7 @@
 ## 目录结构
 
 ```
-schedule-agent/
+personal-assistant/
 ├── backend/                # FastAPI 后端
 │   ├── app/
 │   │   ├── config.py       # 配置加载(YAML + 环境变量覆盖)
@@ -79,7 +79,7 @@ docker compose up -d --build
 - 本地 Ollama / llama.cpp 接入:`.env` 里把 endpoint 写成 `http://host.docker.internal:11434/v1`(或 `:8080/v1`),容器即可访问宿主机上的模型服务
 - 镜像要点:后端 LLM 配置全部走环境变量注入,密钥不进镜像;前端是多阶段构建(standalone),`npm ci` 依赖 `package-lock.json`(已提交)
 
-## 功能现状(Phase 1 + Phase 2)
+## 功能现状
 
 - ✅ 自然语言添加 / 查询 / 修改 / 删除日程
 - ✅ LLM 自主决策工具调用(Function Calling),支持"先查后改"多步推理
@@ -87,9 +87,24 @@ docker compose up -d --build
 - ✅ 多轮对话上下文(会话历史持久化在 SQLite)
 - ✅ 对话气泡下可展开查看 Agent 的工具调用轨迹
 - ✅ LLM 调用失败 / 超时的降级提示
-- ✅ **冲突检测(Phase 2)**:添加日程时代码精确检测时间重叠,发现冲突即中断写入,Agent 向用户说明冲突并给出"仍然添加 / 换时间 / 取消"选项,仅在用户确认后以 `force=true` 写入;前端工具轨迹中冲突高亮显示
-- ✅ **主动消歧(Phase 2)**:修改/删除匹配到多条候选且用户表述无法唯一确定时,Agent 列出编号列表询问,不擅自选择
-- ✅ **日历视图(Phase 2)**:左侧日程面板支持"列表 / 日历"切换,月历网格可翻月,事件按日聚合展示
+- ✅ **冲突检测**:添加日程时代码精确检测时间重叠,发现冲突即中断写入,Agent 向用户说明冲突并给出"仍然添加 / 换时间 / 取消"选项,仅在用户确认后以 `force=true` 写入;前端工具轨迹中冲突高亮显示
+- ✅ **主动消歧**:修改/删除匹配到多条候选且用户表述无法唯一确定时,Agent 列出编号列表询问,不擅自选择
+- ✅ **日历视图**:左侧日程面板支持"列表 / 日历"切换,月历网格可翻月,事件按日聚合展示
+
+## 运行测试
+
+后端测试基于 pytest,分两个文件(全部不依赖真实 LLM,可离线运行):
+
+```bash
+cd backend
+pip install -r requirements-dev.txt   # 在 requirements.txt 基础上加 pytest + httpx
+python -m pytest -v                   # 56 个用例
+```
+
+| 文件 | 类型 | 覆盖内容 |
+|---|---|---|
+| `tests/test_functions.py` | 函数功能测试 | 存储层 CRUD、时间段/关键词过滤、重叠检测边界、工具分发层(冲突拒绝 / force 绕过 / 空结果 / 无效 id)、对话历史、System Prompt、配置加载与 endpoint 归一化 |
+| `tests/test_integration.py` | 集成测试 | 脚本化 FakeLLM 替换 OpenAI client,经 FastAPI TestClient 走完整链路:任务书第九节五轮示例场景、冲突确认流、多步推理(先查后删)、LLM 超时/报错降级、迭代上限兜底 |
 
 ## 路线图(Phase 3)
 
