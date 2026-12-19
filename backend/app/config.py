@@ -30,7 +30,7 @@ class LLMConfig:
     endpoint: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini"
     api_key: str = ""
-    temperature: float = 0.3
+    temperature: float = 0.9
     max_tokens: int = 2048
     timeout: int = 60
 
@@ -49,7 +49,7 @@ class LLMConfig:
 @dataclass
 class AgentConfig:
     max_iterations: int = 8
-    history_limit: int = 20
+    history_limit: int = 30
 
 
 @dataclass
@@ -96,7 +96,6 @@ def load_config(config_path: str | None = None) -> AppConfig:
     if not api_key:
         api_key = f"{provider}-placeholder"
     model = os.environ.get("LLM_MODEL") or llm_raw.get("model", "gpt-4o-mini")
-
     cfg = AppConfig(
         llm=LLMConfig(
             provider=provider,

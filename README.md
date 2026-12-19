@@ -106,7 +106,7 @@ python -m pytest -v                   # 56 个用例
 | `tests/test_functions.py` | 函数功能测试 | 存储层 CRUD、时间段/关键词过滤、重叠检测边界、工具分发层(冲突拒绝 / force 绕过 / 空结果 / 无效 id)、对话历史、System Prompt、配置加载与 endpoint 归一化 |
 | `tests/test_integration.py` | 集成测试 | 脚本化 FakeLLM 替换 OpenAI client,经 FastAPI TestClient 走完整链路:任务书第九节五轮示例场景、冲突确认流、多步推理(先查后删)、LLM 超时/报错降级、迭代上限兜底 |
 
-## 路线图(Phase 3)
+## TODO
 
 - ⏳ SSE 流式输出(打字机效果 + 工具调用过程实时可见)
 - ⏳ 提醒通知(到期弹窗)

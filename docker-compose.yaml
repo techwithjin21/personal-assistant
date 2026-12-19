@@ -10,10 +10,14 @@ services:
       LLM_ENDPOINT: ${LLM_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/openai/}
       LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      PYTHONUNBUFFERED: "1"
     volumes:
       # SQLite 持久化:容器重建不丢日程数据
       - schedule-data:/app/data
     restart: unless-stopped
+    networks:
+      - default
+      - chatnet
 
   frontend:
     build:
@@ -30,3 +34,7 @@ services:
 
 volumes:
   schedule-data:
+
+networks:
+  chatnet:
+    external: true    # 已存在的网络,声明为外部

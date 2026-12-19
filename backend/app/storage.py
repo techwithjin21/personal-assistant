@@ -155,7 +155,7 @@ class ScheduleStore:
         return item
 
     def find_overlapping(self, start_time: str, end_time: str | None) -> list[dict[str, Any]]:
-        """查找与给定时间段重叠的日程(供后续冲突检测使用,Phase 1 暂未启用)。"""
+        """查找与给定时间段重叠的日程"""
         eff_end = end_time or start_time
         with self._connect() as conn:
             rows = conn.execute(

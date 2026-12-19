@@ -253,7 +253,7 @@ body {
   }
 }
 
-/* ---------- Phase 2:视图切换 ---------- */
+/* ---------- 视图切换 ---------- */
 .sidebar-title-row {
   display: flex;
   align-items: center;
@@ -281,7 +281,7 @@ body {
   color: #fff;
 }
 
-/* ---------- Phase 2:日历视图 ---------- */
+/* ---------- 日历视图 ---------- */
 .calendar {
   padding: 12px 14px;
   overflow-y: auto;
@@ -371,7 +371,7 @@ body {
   color: var(--text-secondary);
 }
 
-/* ---------- Phase 2:冲突高亮 ---------- */
+/* ---------- 冲突高亮 ---------- */
 .tool-trace pre.conflict {
   background: #fff7ed;
   color: #b45309;

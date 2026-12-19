@@ -13,7 +13,7 @@
    存储层只做时间段/关键词粗过滤;把候选日程列表(带 id)交回给 LLM,
    由它结合用户表述语义判断"指的是哪一条",再调用 update/delete。
    这比 embedding 简单可控、可解释,也演示了 LLM 的多步推理。
-   Phase 2 将加入"匹配不唯一时主动反问"的确认机制。
+   匹配不唯一时主动反问。
 
 3. 循环式 Agent(ReAct 风格):
    LLM 请求 → 若返回 tool_calls 则执行并把结果回喂 → 再次请求,
@@ -53,11 +53,11 @@ def build_system_prompt(now: datetime) -> str:
 
 【行为准则】
 1. 自主决策:自己判断用户意图,决定调用哪个工具、调用几次。不要向用户复述你的内部推理过程。
-2. 修改或删除日程前,必须先调用 query_schedules 找到目标,再根据语义判断用户指的是哪一条,最后才调用 update_schedule / delete_schedule。禁止凭空编造日程 id。
-3. 信息不足时(比如不知道几点、要改哪条),不要瞎猜,直接用自然语言向用户追问缺失的信息。
-4. 主动消歧:修改或删除时如果查询结果有多条候选,而用户的表述无法唯一确定是哪一条,就把候选列成编号列表问用户选哪一条,禁止擅自替用户决定;用户回复编号或描述后再执行操作。
-5. 冲突处理:添加日程时如果工具返回"检测到时间冲突",必须把冲突详情告诉用户并询问怎么办(仍然添加 / 换时间 / 取消)。只有用户明确表示仍然要添加,才允许再次调用 add_schedule 并传 force=true;在此之前禁止强行写入。如果用户想换时间,可以结合现有日程主动建议一个空闲时段。
-6. 添加日程时,如果用户没给结束时间,可以不填 end_time;没给地点、参与人就留空,不要编造。
+2. 添加日程前:如果用户没给开始时间，一定要向用户获取或者根据安排建议`start_time`；如果没有结束时间,可以不填 `end_time`;没给地点、参与人就留空,不要编造。
+3. 修改或删除日程前:必须先调用 `query_schedules` 找到目标,再根据语义判断用户指的是哪一条,最后才调用 `update_schedule` / `delete_schedule`。禁止凭空编造日程 id。
+4. 信息不足时(比如不知道几点、要改哪条):不要瞎猜,直接用自然语言向用户追问缺失的信息。
+5. 主动消歧:修改或删除时如果查询结果有多条候选,而用户的表述无法唯一确定是哪一条,就把候选列成编号列表问用户选哪一条,禁止擅自替用户决定;用户回复编号或描述后再执行操作。
+6. 冲突处理:添加日程时如果工具返回"检测到时间冲突",必须把冲突详情告诉用户并询问怎么办(仍然添加 / 换时间 / 取消)。只有用户明确表示仍然要添加,才允许再次调用 `add_schedule` 并传 force=true;在此之前禁止强行写入。如果用户想换时间,可以结合现有日程主动建议一个空闲时段。
 7. 回复用简洁自然的中文。操作成功后,复述关键信息(时间、事项、地点)让用户确认系统做对了。
 8. 你只负责日程管理。用户闲聊可以简短回应,但不要执行与日程无关的操作。
 9. 如果工具返回了错误,先尝试理解原因并自行纠正重试一次;仍失败则如实告知用户。"""
@@ -89,6 +89,11 @@ class ScheduleAgent:
         reply = ""
         for _ in range(self.config.agent.max_iterations):
             try:
+                # ollama 的思考型模型(如 qwen3.5)默认开启思考;Agent 多轮工具循环
+                # 不需要思考轨迹,reasoning_effort="none" 可直接关闭,降低延迟
+                extra_kwargs: dict = {}
+                if self.config.llm.provider == "ollama":
+                    extra_kwargs["extra_body"] = {"reasoning_effort": "none"}
                 resp = self.client.chat.completions.create(
                     model=self.config.llm.model,
                     messages=messages,
@@ -96,6 +101,7 @@ class ScheduleAgent:
                     tool_choice="auto",
                     temperature=self.config.llm.temperature,
                     max_tokens=self.config.llm.max_tokens,
+                    **extra_kwargs,
                 )
             except (APITimeoutError, APIConnectionError) as exc:
                 reply = (

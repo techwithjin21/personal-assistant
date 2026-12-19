@@ -18,7 +18,7 @@ llm:
 
 agent:
   max_iterations: 8           # 单次对话中工具调用循环的最大轮数,防止失控
-  history_limit: 20           # 带入 LLM 上下文的历史消息条数上限
+  history_limit: 30           # 带入 LLM 上下文的历史消息条数上限
 
 storage:
   db_path: ./data/schedule.db # SQLite 数据库文件路径
