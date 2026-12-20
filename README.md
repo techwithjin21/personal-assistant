@@ -125,3 +125,19 @@ Agent:(先调用 query_schedules 找到目标,再调用 update_schedule)
 用户:删掉后天那个会
 Agent:已删除日程:2026-09-06 10:00 与老王在会议室A开会。
 ```
+
+
+## License
+
+Copyright (c) 2026 Jin Xie
+
+All Rights Reserved.
+
+This project is provided for portfolio review
+and recruitment evaluation only.
+
+No permission is granted to use, copy, modify,
+distribute, or commercially exploit this project
+without prior written permission from the author.
+
+For licensing inquiries, please contact the author.
