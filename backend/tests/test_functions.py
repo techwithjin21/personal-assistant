@@ -250,7 +250,7 @@ class TestToolAdd:
     def test_add_missing_required_arg_returns_error_not_crash(self, dispatch):
         """工具执行失败不中断对话,以文本回喂给 LLM(对应注意事项 4)。"""
         result = dispatch("add_schedule", {"title": "只有标题"})
-        assert "工具执行出错" in result
+        assert "没有提供日程的开始时间，请向用户询问确认。" in result
 
 
 class TestToolQuery:

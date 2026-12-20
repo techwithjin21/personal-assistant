@@ -308,11 +308,11 @@ class TestDegradation:
         _, completions, _ = make_agent(tmp_path, script)
         resp = client.post("/api/chat", json={"message": "帮我加个日程"})
         body = resp.json()
-        assert "工具执行出错" in body["tool_trace"][0]["result"]
+        assert "没有提供日程的开始时间，请向用户询问确认。" in body["tool_trace"][0]["result"]
         # 错误结果确实作为 tool 消息回喂给了 LLM 的第二轮请求
         second_request = completions.requests[1]["messages"]
         tool_msgs = [m for m in second_request if m.get("role") == "tool"]
-        assert tool_msgs and "工具执行出错" in tool_msgs[0]["content"]
+        assert tool_msgs and "没有提供日程的开始时间，请向用户询问确认。" in tool_msgs[0]["content"]
 
 
 # ---------------------------------------------------------------------------
