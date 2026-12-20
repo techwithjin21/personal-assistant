@@ -21,8 +21,9 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: backend/requirements.txt
+ 
       - name: Install dependencies
-        run: pip install -r backend/tests/requirements-dev.txt pytest
+        run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
       - name: Run backend tests
         working-directory: backend
         run: python -m pytest -v
