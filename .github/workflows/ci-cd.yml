@@ -21,9 +21,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      # pytest 是测试专用依赖,不进 requirements.txt(避免打进生产镜像)
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt pytest
+        run: pip install -r backend/tests/requirements-dev.txt pytest
       - name: Run backend tests
         working-directory: backend
         run: python -m pytest -v
