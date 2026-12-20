@@ -12,9 +12,21 @@ LLM 易读的文本返回。业务判断(选哪条日程、如何回复)全部�
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any, Callable
 
 from .storage import ScheduleStore
+
+
+def _valid_time(value: str) -> bool:
+    """校验时间格式:存储层用字符串比较做重叠判断,格式必须规范。"""
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            datetime.strptime(value, fmt)
+            return True
+        except ValueError:
+            continue
+    return False
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -22,7 +34,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "function": {
             "name": "add_schedule",
             "description": (
-                "添加一条新日程。当用户表达了要安排某件事且时间信息足够时调用。"
+                "添加一条新日程。开始时间必须来自用户原话:用户没有明确给出时间时"
+                "禁止调用本工具(不要编造或默认一个时间),应直接用自然语言向用户追问。"
                 "如果新日程与已有日程时间重叠,本工具会拒绝直接写入并返回冲突详情,"
                 "此时必须向用户说明冲突、征求确认;只有用户明确表示仍然要添加,"
                 "才能再次调用并传 force=true。"
@@ -31,7 +44,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "title": {"type": "string", "description": "日程标题,概括要做什么"},
-                    "start_time": {"type": "string", "description": "开始时间,格式 YYYY-MM-DD HH:MM"},
+                    "start_time": {
+                        "type": "string",
+                        "description": "开始时间,由用户原话中的时间换算而来,格式 YYYY-MM-DD HH:MM(整日用 YYYY-MM-DD);用户没说时间时不要调用本工具",
+                    },
+                    "time_source": {
+                        "type": "string",
+                        "description": "用户原话中表达本次日程时间的文字片段,原样引用(如\"明天下午3点\")。用于校验时间确实来自用户而非编造",
+                    },
                     "end_time": {"type": "string", "description": "结束时间,格式 YYYY-MM-DD HH:MM;用户未提及可不填"},
                     "location": {"type": "string", "description": "地点;用户未提及可不填"},
                     "participants": {"type": "string", "description": "参与人,多人用逗号分隔;用户未提及可不填"},
@@ -42,7 +62,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "default": False,
                     },
                 },
-                "required": ["title", "start_time"],
+                "required": ["title"],
             },
         },
     },
@@ -123,13 +143,37 @@ def make_dispatcher(store: ScheduleStore) -> Callable[[str, dict[str, Any]], str
         try:
             if name == "add_schedule":
                 args = dict(args)
+                time_source = str(args.pop("time_source", "") or "").strip()
                 force = bool(args.pop("force", False))
+                # 参数白名单:LLM 传入的未知字段一律丢弃,防止注入导致存储层报错
+                allowed = {"title", "start_time", "end_time", "location",
+                           "participants", "note"}
+                args = {k: v for k, v in args.items() if k in allowed}
+
+                # 防编造时间(三层防护的最后一道,代码确定性判断):
+                # 1) start_time 缺失 → 让 LLM 向用户追问
+                if not args.get("start_time", ""):
+                    return "没有提供日程的开始时间，请向用户询问确认。"
+                # 2) 缺少用户原话引用 → 时间可能是 LLM 编造的,拒绝执行
+                if not time_source:
+                    return (
+                        "无法确认开始时间来自用户:缺少 time_source 字段"
+                        "(用户原话中表达时间的文字片段)。"
+                        "如果用户没有说过时间,请直接向用户询问具体时间,不要编造;"
+                        "如果说过,请原样引用后重新调用。"
+                    )
+                # 3) 时间格式必须规范(存储层靠字符串比较做重叠判断)
+                if not _valid_time(args["start_time"]) or (
+                    args.get("end_time") and not _valid_time(args["end_time"])
+                ):
+                    return (
+                        f"时间格式不正确:开始时间={args['start_time']!r},"
+                        f"结束时间={args.get('end_time')!r}。"
+                        "请基于系统提示中的当前时间换算为 "
+                        "YYYY-MM-DD HH:MM(整日用 YYYY-MM-DD)后重试。"
+                    )
 
                 if not force:
-                    # 开始时间点必须
-                    if not args.get("start_time", ""):
-                        return "没有提供日程的开始时间，请向用户询问确认。"
-
                     # 冲突检测(代码做确定性重叠判断;是否接受冲突交给 LLM + 用户决策)
                     overlaps = store.find_overlapping(
                         args["start_time"], args.get("end_time")

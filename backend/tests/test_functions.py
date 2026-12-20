@@ -215,6 +215,7 @@ class TestToolAdd:
         result = dispatch("add_schedule", {
             "title": "与老王开会",
             "start_time": "2026-09-05 15:00",
+            "time_source": "明天下午3点",
             "location": "会议室A",
             "participants": "老王",
         })
@@ -225,8 +226,10 @@ class TestToolAdd:
 
     def test_add_conflict_rejected_without_force(self, store, dispatch):
         """对应 6.3:未确认冲突时拒绝写入,并返回冲突详情。"""
-        dispatch("add_schedule", {"title": "做A", "start_time": "2026-09-05 15:00"})
-        result = dispatch("add_schedule", {"title": "做B", "start_time": "2026-09-05 15:00"})
+        dispatch("add_schedule", {"title": "做A", "start_time": "2026-09-05 15:00",
+                                  "time_source": "9月5日下午3点"})
+        result = dispatch("add_schedule", {"title": "做B", "start_time": "2026-09-05 15:00",
+                                           "time_source": "9月5日下午3点"})
         assert "冲突" in result
         assert "做A" in result
         assert "force=true" in result  # 明确告知 LLM 确认后的重试方式
@@ -235,22 +238,39 @@ class TestToolAdd:
 
     def test_add_conflict_allowed_with_force(self, store, dispatch):
         """用户确认后 force=true,允许重叠写入。"""
-        dispatch("add_schedule", {"title": "做A", "start_time": "2026-09-05 15:00"})
+        dispatch("add_schedule", {"title": "做A", "start_time": "2026-09-05 15:00",
+                                  "time_source": "9月5日下午3点"})
         result = dispatch("add_schedule", {
             "title": "做B", "start_time": "2026-09-05 15:00", "force": True,
+            "time_source": "9月5日下午3点",
         })
         assert "添加成功" in result
         assert len(store.query()) == 2
 
     def test_add_no_conflict_writes_directly(self, store, dispatch):
-        dispatch("add_schedule", {"title": "做A", "start_time": "2026-09-05 15:00"})
-        result = dispatch("add_schedule", {"title": "做C", "start_time": "2026-09-05 19:00"})
+        dispatch("add_schedule", {"title": "做A", "start_time": "2026-09-05 15:00",
+                                  "time_source": "9月5日下午3点"})
+        result = dispatch("add_schedule", {"title": "做C", "start_time": "2026-09-05 19:00",
+                                           "time_source": "9月5日晚上7点"})
         assert "添加成功" in result
 
     def test_add_missing_required_arg_returns_error_not_crash(self, dispatch):
         """工具执行失败不中断对话,以文本回喂给 LLM(对应注意事项 4)。"""
         result = dispatch("add_schedule", {"title": "只有标题"})
         assert "没有提供日程的开始时间，请向用户询问确认。" in result
+
+    def test_add_missing_time_source_rejects_fabricated_time(self, dispatch):
+        """防编造时间:start_time 有值但没有用户原话引用时,拒绝执行让 LLM 追问。"""
+        result = dispatch("add_schedule", {"title": "开会", "start_time": "2026-09-05 15:00"})
+        assert "time_source" in result
+        assert "不要编造" in result
+
+    def test_add_invalid_time_format_returns_guidance(self, dispatch):
+        """时间格式不规范(存储层靠字符串比较判重叠)时,拒绝执行并提示换算。"""
+        result = dispatch("add_schedule", {
+            "title": "开会", "start_time": "明天下午3点", "time_source": "明天下午3点",
+        })
+        assert "时间格式不正确" in result
 
 
 class TestToolQuery:
@@ -259,7 +279,8 @@ class TestToolQuery:
         assert "没有找到" in result
 
     def test_query_returns_candidates_with_ids(self, dispatch):
-        dispatch("add_schedule", {"title": "与老王开会", "start_time": "2026-09-05 15:00"})
+        dispatch("add_schedule", {"title": "与老王开会", "start_time": "2026-09-05 15:00",
+                                  "time_source": "明天下午3点"})
         result = dispatch("query_schedules", {"keyword": "老王"})
         assert "共找到 1 条" in result
         assert "id=" in result

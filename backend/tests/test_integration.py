@@ -152,6 +152,7 @@ class TestSpecExampleScenario:
             # 轮1:add → 最终回复
             FakeMessage(tool_calls=[_tc("add_schedule", {
                 "title": "与老王开会", "start_time": "2026-09-05 15:00",
+                "time_source": "明天下午3点",
                 "location": "会议室A", "participants": "老王",
             })]),
             FakeMessage(content="已添加日程:2026-09-05 15:00,与老王在会议室A开会。"),
@@ -245,16 +246,19 @@ class TestConflictFlow:
             # 轮1:添加 A
             FakeMessage(tool_calls=[_tc("add_schedule", {
                 "title": "做A", "start_time": "2026-09-05 15:00",
+                "time_source": "明天下午3点",
             })]),
             FakeMessage(content="已添加日程:2026-09-05 15:00 做A。"),
             # 轮2:添加 B,工具返回冲突,LLM 直接向用户说明
             FakeMessage(tool_calls=[_tc("add_schedule", {
                 "title": "做B", "start_time": "2026-09-05 15:00",
+                "time_source": "明天下午3点",
             })]),
             FakeMessage(content="15:00 已有安排'做A'。要仍然添加、换时间还是取消?"),
             # 轮3:用户确认,LLM 以 force=true 重试
             FakeMessage(tool_calls=[_tc("add_schedule", {
                 "title": "做B", "start_time": "2026-09-05 15:00", "force": True,
+                "time_source": "明天下午3点",
             })]),
             FakeMessage(content="好的,已添加:2026-09-05 15:00 做B(与'做A'时间重叠)。"),
         ]
