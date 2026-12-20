@@ -49,7 +49,7 @@ class LLMConfig:
 @dataclass
 class AgentConfig:
     max_iterations: int = 8
-    history_limit: int = 30
+    history_limit: int = 50
 
 
 @dataclass
@@ -102,13 +102,13 @@ def load_config(config_path: str | None = None) -> AppConfig:
             endpoint=endpoint,
             model=model,
             api_key=api_key,
-            temperature=float(llm_raw.get("temperature", 0.3)),
+            temperature=float(llm_raw.get("temperature", 0.9)),
             max_tokens=int(llm_raw.get("max_tokens", 2048)),
             timeout=int(llm_raw.get("timeout", 60)),
         ),
         agent=AgentConfig(
             max_iterations=int(raw.get("agent", {}).get("max_iterations", 8)),
-            history_limit=int(raw.get("agent", {}).get("history_limit", 20)),
+            history_limit=int(raw.get("agent", {}).get("history_limit", 50)),
         ),
         storage=StorageConfig(
             db_path=raw.get("storage", {}).get("db_path", "./data/schedule.db")

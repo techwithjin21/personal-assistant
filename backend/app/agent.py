@@ -37,6 +37,9 @@ from .tools import TOOL_SCHEMAS, make_dispatcher
 
 WEEKDAYS_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
+# 需要做 time_source 回溯校验的工具:传了 start_time 就必须能对上用户原话
+TIME_SOURCE_TOOLS = {"add_schedule", "update_schedule"}
+
 
 def build_system_prompt(now: datetime) -> str:
     """System Prompt:把"当前时间"和 Agent 的行为准则注入给 LLM。
@@ -52,7 +55,7 @@ def build_system_prompt(now: datetime) -> str:
 【当前时间】{date_str}({weekday})。用户说"明天""下周"等相对时间时,你必须基于当前时间换算成绝对日期再调用工具。
 
 【行为准则】
-1. 添加日程前:开始时间必须来自用户原话,并把表达时间的原文片段原样填入 `time_source` 字段。如果用户没给开始时间,禁止编造或"建议"一个时间,一定要先用自然语言向用户追问;如果没有结束时间,可以不填 `end_time`;没给地点、参与人就留空,不要编造。
+1. 添加日程前:开始时间必须来自用户原话,并把表达时间的原文片段原样填入 `time_source` 字段。如果用户没给开始时间,禁止编造或"建议"一个时间,一定要先用自然语言向用户追问;如果没有结束时间,可以不填 `end_time`;没给地点、参与人就留空,不要编造。修改日程时间同理:调用 `update_schedule` 修改 `start_time` 时,必须同时提供用户原话中新时间的 `time_source` 片段。
 2. 修改或删除日程前:必须先调用 `query_schedules` 找到目标,再根据语义判断用户指的是哪一条,最后才调用 `update_schedule` / `delete_schedule`。禁止凭空编造日程 id。
 3. 信息不足时(比如没有具体时间信息、不确定哪条记录最符合):不要瞎猜,直接用自然语言向用户追问缺失的信息。可以参考以下的例子：
    3.1 用户输入“记录一下明天下午和老王的聚餐”，其中没有具体时间信息，要询问用户明天下午和老王的聚餐是几点钟；

@@ -7,7 +7,7 @@ llm:
   endpoint: https://api.openai.com/v1   # LLM API 端点(不带 /chat/completions 后缀也可,程序会自动兼容)
   model: gpt-4o-mini          # 模型名称
   api_key: sk-xxxxx           # API 密钥;ollama / llamacpp 本地部署时通常可填任意非空字符串
-  temperature: 0.3            # 较低温度,让工具调用参数更稳定
+  temperature: 0.9            # 较低温度,让工具调用参数更稳定
   max_tokens: 2048
   timeout: 60                 # 单次 LLM 请求超时(秒)
 
@@ -18,7 +18,7 @@ llm:
 
 agent:
   max_iterations: 8           # 单次对话中工具调用循环的最大轮数,防止失控
-  history_limit: 30           # 带入 LLM 上下文的历史消息条数上限
+  history_limit: 50           # 带入 LLM 上下文的历史消息条数上限
 
 storage:
   db_path: ./data/schedule.db # SQLite 数据库文件路径
