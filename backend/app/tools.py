@@ -124,8 +124,13 @@ def make_dispatcher(store: ScheduleStore) -> Callable[[str, dict[str, Any]], str
             if name == "add_schedule":
                 args = dict(args)
                 force = bool(args.pop("force", False))
-                # 冲突检测(代码做确定性重叠判断;是否接受冲突交给 LLM + 用户决策)
+
                 if not force:
+                    # 开始时间点必须
+                    if not args.get("start_time", ""):
+                        return "没有提供日程的开始时间，请向用户询问确认。"
+
+                    # 冲突检测(代码做确定性重叠判断;是否接受冲突交给 LLM + 用户决策)
                     overlaps = store.find_overlapping(
                         args["start_time"], args.get("end_time")
                     )
