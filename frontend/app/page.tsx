@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import { ChatResult, PendingAction, Schedule, ToolTrace, confirmAction, fetchSchedules, sendChat } from "@/lib/api";
 
 interface ConfirmCard {
@@ -397,7 +398,13 @@ export default function Home() {
           {messages.map((m, i) => (
             <div key={i} className={`message-row ${m.role}`}>
               <div className="bubble">
-                {m.content}
+                {m.role === "agent" ? (
+                  <div className="bubble-md">
+                    <ReactMarkdown>{m.content}</ReactMarkdown>
+                  </div>
+                ) : (
+                  m.content
+                )}
                 {m.confirmCard && (
                   <ConfirmCardView
                     card={m.confirmCard}

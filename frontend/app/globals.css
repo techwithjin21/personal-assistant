@@ -176,6 +176,33 @@ body {
   border-bottom-left-radius: 2px;
 }
 
+/* Agent 回复按 Markdown 渲染,覆盖 pre-wrap 避免多余空行 */
+.bubble .bubble-md {
+  white-space: normal;
+}
+
+.bubble-md p {
+  margin: 0 0 6px;
+}
+
+.bubble-md p:last-child {
+  margin-bottom: 0;
+}
+
+.bubble-md ol,
+.bubble-md ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.bubble-md li {
+  margin: 2px 0;
+}
+
+.bubble-md strong {
+  font-weight: 600;
+}
+
 .tool-trace {
   margin-top: 8px;
   font-size: 12px;
