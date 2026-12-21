@@ -1,12 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChatResult, Schedule, ToolTrace, fetchSchedules, sendChat } from "@/lib/api";
+import { ChatResult, PendingAction, Schedule, ToolTrace, confirmAction, fetchSchedules, sendChat } from "@/lib/api";
+
+interface ConfirmCard {
+  action: PendingAction;
+  status: "pending" | "approved" | "cancelled" | "expired";
+}
 
 interface Message {
   role: "user" | "agent";
   content: string;
   toolTrace?: ToolTrace[];
+  confirmCard?: ConfirmCard;
 }
 
 /** 按日期把日程分组 */
@@ -135,6 +141,91 @@ function ScheduleList({ groups }: { groups: [string, Schedule[]][] }) {
   );
 }
 
+const TOOL_LABELS: Record<string, string> = {
+  add_schedule: "添加日程",
+  update_schedule: "修改日程",
+  delete_schedule: "删除日程",
+};
+
+const FIELD_LABELS: [string, string][] = [
+  ["title", "标题"],
+  ["start_time", "开始时间"],
+  ["end_time", "结束时间"],
+  ["location", "地点"],
+  ["participants", "参与人"],
+  ["note", "备注"],
+];
+
+const CARD_STATUS_TEXT: Record<ConfirmCard["status"], string | null> = {
+  pending: null,
+  approved: "已确认执行",
+  cancelled: "已返回修改",
+  expired: "已过期",
+};
+
+/** 写操作确认卡片:Agent 挂起等待用户确认;点「返回修改」取消并把原话回填输入框 */
+function ConfirmCardView({
+  card,
+  schedules,
+  busy,
+  onDecide,
+}: {
+  card: ConfirmCard;
+  schedules: Schedule[];
+  busy: boolean;
+  onDecide: (action: PendingAction, approved: boolean) => void;
+}) {
+  const { action, status } = card;
+  const label = TOOL_LABELS[action.tool] ?? action.tool;
+
+  const rows: [string, string][] = [];
+  const targetId = typeof action.args.id === "string" ? action.args.id : null;
+  if (targetId) {
+    const target = schedules.find((s) => s.id === targetId);
+    rows.push([
+      "目标日程",
+      target ? `${formatTimeRange(target)} ${target.title}` : `id: ${targetId}`,
+    ]);
+  }
+  for (const [key, fieldLabel] of FIELD_LABELS) {
+    const value = action.args[key];
+    if (typeof value === "string" && value) rows.push([fieldLabel, value]);
+  }
+
+  return (
+    <div className={`confirm-card status-${status}`}>
+      <div className="confirm-head">
+        <span className="confirm-op">{label}</span>
+        {CARD_STATUS_TEXT[status] && (
+          <span className="confirm-badge">{CARD_STATUS_TEXT[status]}</span>
+        )}
+      </div>
+      <div className="confirm-fields">
+        {rows.map(([k, v]) => (
+          <div className="confirm-row" key={k}>
+            <span className="k">{k}</span>
+            <span className="v">{v}</span>
+          </div>
+        ))}
+      </div>
+      {status === "pending" ? (
+        <div className="confirm-actions">
+          <button className="primary" disabled={busy} onClick={() => onDecide(action, true)}>
+            确认执行
+          </button>
+          <button className="ghost" disabled={busy} onClick={() => onDecide(action, false)}>
+            返回修改
+          </button>
+        </div>
+      ) : (
+        <div className="confirm-hint">
+          {status === "cancelled" ? "操作已取消,可在下方重新输入" : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -165,14 +256,29 @@ export default function Home() {
     const text = input.trim();
     if (!text || loading) return;
     setInput("");
-    setMessages((prev) => [...prev, { role: "user", content: text }]);
+    // 用户发来新输入,说明之前挂起的确认卡片不再有效
+    setMessages((prev) => [
+      ...prev.map((m) =>
+        m.confirmCard?.status === "pending"
+          ? { ...m, confirmCard: { ...m.confirmCard, status: "expired" as const } }
+          : m
+      ),
+      { role: "user", content: text },
+    ]);
     setLoading(true);
     try {
       const result: ChatResult = await sendChat(text, sessionId);
       setSessionId(result.session_id);
       setMessages((prev) => [
         ...prev,
-        { role: "agent", content: result.reply, toolTrace: result.tool_trace },
+        {
+          role: "agent",
+          content: result.reply,
+          toolTrace: result.tool_trace,
+          confirmCard: result.pending_action
+            ? { action: result.pending_action, status: "pending" as const }
+            : undefined,
+        },
       ]);
       // Agent 可能改动了日程,刷新左侧列表
       refreshSchedules();
@@ -182,6 +288,55 @@ export default function Home() {
         {
           role: "agent",
           content: `出错了:${err instanceof Error ? err.message : "未知错误"}。请确认后端已启动。`,
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /** 用户在确认卡片上做出选择:确认执行 / 返回修改 */
+  async function handleDecide(action: PendingAction, approved: boolean) {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const result: ChatResult = await confirmAction(
+        action.action_id,
+        action.session_id,
+        approved
+      );
+      setSessionId(result.session_id);
+      // 更新对应卡片的状态,再追加 Agent 的后续回复(可能又带新卡片)
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.confirmCard?.action.action_id === action.action_id
+            ? {
+                ...m,
+                confirmCard: {
+                  ...m.confirmCard,
+                  status: approved ? ("approved" as const) : ("cancelled" as const),
+                },
+              }
+            : m
+        ),
+        {
+          role: "agent",
+          content: result.reply,
+          toolTrace: result.tool_trace,
+          confirmCard: result.pending_action
+            ? { action: result.pending_action, status: "pending" as const }
+            : undefined,
+        },
+      ]);
+      // 返回修改:把用户原话回填输入框,方便直接编辑后重新发送
+      if (!approved && action.user_message) setInput(action.user_message);
+      refreshSchedules();
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "agent",
+          content: `出错了:${err instanceof Error ? err.message : "未知错误"}。请稍后重试。`,
         },
       ]);
     } finally {
@@ -243,6 +398,14 @@ export default function Home() {
             <div key={i} className={`message-row ${m.role}`}>
               <div className="bubble">
                 {m.content}
+                {m.confirmCard && (
+                  <ConfirmCardView
+                    card={m.confirmCard}
+                    schedules={schedules}
+                    busy={loading}
+                    onDecide={handleDecide}
+                  />
+                )}
                 {m.toolTrace && m.toolTrace.length > 0 && (
                   <details className="tool-trace">
                     <summary>查看 Agent 的 {m.toolTrace.length} 步工具调用</summary>

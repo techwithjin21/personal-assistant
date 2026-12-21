@@ -377,3 +377,104 @@ body {
   color: #b45309;
   border-left: 3px solid #f59e0b;
 }
+
+/* ---------- 写操作确认卡片 ---------- */
+.confirm-card {
+  border: 1px solid #bcd3fb;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  min-width: 280px;
+  max-width: 380px;
+}
+
+.confirm-card.status-approved {
+  border-color: #c9ecd4;
+  border-left-color: #16a34a;
+  background: #f2fbf5;
+}
+
+.confirm-card.status-cancelled,
+.confirm-card.status-expired {
+  border-color: var(--border);
+  border-left-color: #a0a4ab;
+  background: #f5f6f7;
+}
+
+.confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.confirm-card.status-approved .confirm-badge {
+  color: #16a34a;
+}
+
+.confirm-card.status-cancelled .confirm-badge,
+.confirm-card.status-expired .confirm-badge {
+  color: var(--text-secondary);
+}
+
+.confirm-badge {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.confirm-row {
+  display: flex;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.confirm-row .k {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  width: 64px;
+}
+
+.confirm-row .v {
+  word-break: break-all;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.confirm-actions button {
+  flex: 1;
+  padding: 7px 0;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.confirm-actions .primary {
+  border: none;
+  background: var(--accent);
+  color: #fff;
+}
+
+.confirm-actions .ghost {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+}
+
+.confirm-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.confirm-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}

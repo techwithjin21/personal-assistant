@@ -2,6 +2,7 @@
 
 路由设计:
 - POST /api/chat          对话接口(Agent 推理入口)
+- POST /api/chat/confirm  确认卡片接口(用户确认/取消一次挂起的写操作)
 - GET  /api/schedules     日程列表(前端左侧面板直接展示,不经过 LLM)
 - DELETE /api/history     清空某会话的对话历史
 - GET  /health            健康检查
@@ -43,6 +44,14 @@ class ChatResponse(BaseModel):
     reply: str
     session_id: str
     tool_trace: list[dict]
+    pending_action: dict | None = None
+
+
+class ConfirmRequest(BaseModel):
+    """用户在确认卡片上的选择。approved=false 表示返回修改,不执行写入。"""
+    action_id: str = Field(..., min_length=1)
+    session_id: str | None = None
+    approved: bool
 
 
 @app.get("/health")
@@ -58,6 +67,19 @@ def chat(req: ChatRequest) -> dict:
         "reply": result["reply"],
         "session_id": session_id,
         "tool_trace": result["tool_trace"],
+        "pending_action": result["pending_action"],
+    }
+
+
+@app.post("/api/chat/confirm", response_model=ChatResponse)
+def confirm_action(req: ConfirmRequest) -> dict:
+    """用户在确认卡片上确认/取消一次写操作,继续被挂起的 Agent 推理循环。"""
+    result = agent.resolve(req.action_id, req.approved)
+    return {
+        "reply": result["reply"],
+        "session_id": req.session_id or "",
+        "tool_trace": result["tool_trace"],
+        "pending_action": result["pending_action"],
     }
 
 

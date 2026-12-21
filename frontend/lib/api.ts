@@ -14,10 +14,20 @@ export interface ToolTrace {
   result: string;
 }
 
+/** 待确认的写操作:Agent 挂起推理循环,等用户在确认卡片上做出选择 */
+export interface PendingAction {
+  action_id: string;
+  session_id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  user_message: string;
+}
+
 export interface ChatResult {
   reply: string;
   session_id: string;
   tool_trace: ToolTrace[];
+  pending_action?: PendingAction | null;
 }
 
 const BASE = "/backend";
@@ -30,6 +40,26 @@ export async function sendChat(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, session_id: sessionId }),
+  });
+  if (!res.ok) {
+    throw new Error(`请求失败(HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function confirmAction(
+  actionId: string,
+  sessionId: string,
+  approved: boolean
+): Promise<ChatResult> {
+  const res = await fetch(`${BASE}/api/chat/confirm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action_id: actionId,
+      session_id: sessionId,
+      approved,
+    }),
   });
   if (!res.ok) {
     throw new Error(`请求失败(HTTP ${res.status})`);

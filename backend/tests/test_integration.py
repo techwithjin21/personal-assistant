@@ -97,6 +97,33 @@ def client():
     return TestClient(main.app)
 
 
+def chat_with_confirm(client, message: str, session: str) -> dict:
+    """发起对话;若返回了待确认卡片,模拟用户点「确认执行」并合并两段结果。
+
+    返回的 dict 与单次 /api/chat 响应同构:reply 为确认后的最终回复,
+    tool_trace 为挂起前 + 确认后的完整轨迹。
+    """
+    resp = client.post("/api/chat", json={"message": message, "session_id": session})
+    assert resp.status_code == 200
+    body = resp.json()
+    if body.get("pending_action"):
+        pending = body["pending_action"]
+        resp2 = client.post("/api/chat/confirm", json={
+            "action_id": pending["action_id"],
+            "session_id": session,
+            "approved": True,
+        })
+        assert resp2.status_code == 200
+        body2 = resp2.json()
+        return {
+            "reply": body2["reply"],
+            # 确认响应的 tool_trace 是同一 list 的延续,已包含挂起前的轨迹
+            "tool_trace": body2["tool_trace"],
+            "pending_action": body2.get("pending_action"),
+        }
+    return body
+
+
 # ---------------------------------------------------------------------------
 # 基础接口
 # ---------------------------------------------------------------------------
@@ -184,10 +211,8 @@ class TestSpecExampleScenario:
         session = "spec-scenario"
 
         def chat(message: str) -> dict:
-            resp = client.post("/api/chat",
-                               json={"message": message, "session_id": session})
-            assert resp.status_code == 200
-            return resp.json()
+            # 写操作会先挂起弹确认卡片,helper 自动模拟用户确认
+            return chat_with_confirm(client, message, session)
 
         # 轮1:添加
         r1 = chat("明天下午3点我和老王在会议室A开会")
@@ -266,8 +291,7 @@ class TestConflictFlow:
         session = "conflict-flow"
 
         def chat(msg):
-            return client.post("/api/chat",
-                               json={"message": msg, "session_id": session}).json()
+            return chat_with_confirm(client, msg, session)
 
         r1 = chat("明天下午3点我要做A")
         assert "已添加" in r1["reply"]
@@ -281,6 +305,111 @@ class TestConflictFlow:
         r3 = chat("仍然添加")
         assert r3["tool_trace"][0]["args"].get("force") is True
         assert len(store.query()) == 2
+
+
+# ---------------------------------------------------------------------------
+# 写操作确认卡片(human-in-the-loop)
+# ---------------------------------------------------------------------------
+
+
+class TestConfirmCard:
+    def test_write_tool_suspended_until_confirmed(self, client, tmp_path):
+        """add 调用先挂起返回卡片;用户确认前数据库不写入、历史不落库。"""
+        script = [
+            FakeMessage(tool_calls=[_tc("add_schedule", {
+                "title": "与老王开会", "start_time": "2026-09-05 15:00",
+                "time_source": "明天下午3点",
+            })]),
+            FakeMessage(content="已添加。"),
+        ]
+        _, _, store = make_agent(tmp_path, script)
+        resp = client.post("/api/chat",
+                           json={"message": "明天下午3点开会", "session_id": "card"})
+        body = resp.json()
+        assert body["reply"] == ""
+        assert body["pending_action"]["tool"] == "add_schedule"
+        assert body["pending_action"]["args"]["title"] == "与老王开会"
+        assert body["pending_action"]["user_message"] == "明天下午3点开会"
+        assert store.query() == []  # 未确认,未写入
+        assert store.get_history("card") == []
+
+        # 用户点「确认执行」→ 真正写入
+        resp2 = client.post("/api/chat/confirm", json={
+            "action_id": body["pending_action"]["action_id"],
+            "session_id": "card", "approved": True,
+        })
+        assert resp2.status_code == 200
+        assert "已添加" in resp2.json()["reply"]
+        assert len(store.query()) == 1
+        assert len(store.get_history("card")) == 2
+
+    def test_cancel_keeps_store_untouched_and_feeds_back(self, client, tmp_path):
+        """用户选「返回修改」:不执行写入,取消信息回喂 LLM,历史正常落库。"""
+        script = [
+            FakeMessage(tool_calls=[_tc("add_schedule", {
+                "title": "做A", "start_time": "2026-09-05 15:00",
+                "time_source": "明天下午3点",
+            })]),
+            FakeMessage(content="好的,已取消,请重新告诉我你的安排。"),
+        ]
+        _, completions, store = make_agent(tmp_path, script)
+        body = client.post("/api/chat",
+                           json={"message": "明天下午3点做A", "session_id": "card2"}).json()
+        action_id = body["pending_action"]["action_id"]
+        resp = client.post("/api/chat/confirm",
+                           json={"action_id": action_id, "session_id": "card2",
+                                 "approved": False})
+        body2 = resp.json()
+        assert "取消" in body2["reply"]
+        assert store.query() == []  # 未写入
+        assert len(store.get_history("card2")) == 2
+        # 取消信息作为 tool 消息回喂给了 LLM 的恢复请求
+        resume = completions.requests[1]["messages"]
+        tool_msg = [m for m in resume if m.get("role") == "tool"][0]
+        assert "未执行" in tool_msg["content"]
+
+    def test_stale_action_id_returns_friendly_reply(self, client, tmp_path):
+        """不存在的 action_id:返回友好提示,不崩溃。"""
+        make_agent(tmp_path, [])
+        resp = client.post("/api/chat/confirm",
+                           json={"action_id": "no-such-id", "approved": True})
+        assert resp.status_code == 200
+        assert "过期" in resp.json()["reply"]
+
+    def test_new_message_expires_pending_card(self, client, tmp_path):
+        """用户不理卡片直接发新消息,旧卡片过期,点击后不会执行写入。"""
+        script = [
+            FakeMessage(tool_calls=[_tc("delete_schedule", {"id": "x"})]),
+            FakeMessage(content="好的。"),
+        ]
+        _, _, store = make_agent(tmp_path, script)
+        body = client.post("/api/chat",
+                           json={"message": "删掉那个会", "session_id": "card3"}).json()
+        assert body["pending_action"]["tool"] == "delete_schedule"
+        # 用户无视卡片,直接又发了一条消息
+        client.post("/api/chat", json={"message": "算了", "session_id": "card3"})
+        # 此时再点旧卡片 → 已过期,不执行
+        resp = client.post("/api/chat/confirm", json={
+            "action_id": body["pending_action"]["action_id"],
+            "session_id": "card3", "approved": True,
+        })
+        assert "过期" in resp.json()["reply"]
+
+    def test_force_write_skips_card(self, client, tmp_path):
+        """force=true 的 add(用户已在对话中确认过冲突)不弹卡片直接执行。"""
+        script = [
+            FakeMessage(tool_calls=[_tc("add_schedule", {
+                "title": "做B", "start_time": "2026-09-05 15:00",
+                "time_source": "明天下午3点", "force": True,
+            })]),
+            FakeMessage(content="已添加。"),
+        ]
+        _, _, store = make_agent(tmp_path, script)
+        body = client.post("/api/chat",
+                           json={"message": "仍然添加", "session_id": "card4"}).json()
+        assert body["pending_action"] is None
+        assert "已添加" in body["reply"]
+        assert len(store.query()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -310,10 +439,16 @@ class TestDegradation:
             FakeMessage(content="抱歉,我还需要知道具体时间才能添加。"),
         ]
         _, completions, _ = make_agent(tmp_path, script)
+        # 写操作先挂起;用户确认执行后工具报错(缺开始时间)
         resp = client.post("/api/chat", json={"message": "帮我加个日程"})
         body = resp.json()
-        assert "没有提供日程的开始时间，请向用户询问确认。" in body["tool_trace"][0]["result"]
-        # 错误结果确实作为 tool 消息回喂给了 LLM 的第二轮请求
+        assert body["pending_action"]["tool"] == "add_schedule"
+        resp2 = client.post("/api/chat/confirm", json={
+            "action_id": body["pending_action"]["action_id"], "approved": True,
+        })
+        body2 = resp2.json()
+        assert "没有提供日程的开始时间，请向用户询问确认。" in body2["tool_trace"][0]["result"]
+        # 错误结果确实作为 tool 消息回喂给了 LLM 的恢复请求
         second_request = completions.requests[1]["messages"]
         tool_msgs = [m for m in second_request if m.get("role") == "tool"]
         assert tool_msgs and "没有提供日程的开始时间，请向用户询问确认。" in tool_msgs[0]["content"]

@@ -203,6 +203,17 @@ def make_dispatcher(store: ScheduleStore) -> Callable[[str, dict[str, Any]], str
                 return "\n".join(lines)
             if name == "update_schedule":
                 args = dict(args)
+
+                # if (args.get("start_time") and not _valid_time(args["start_time"])) or (
+                #     args.get("end_time") and not _valid_time(args["end_time"])
+                # ):
+                #     return (
+                #         f"时间格式不正确:开始时间={args['start_time']!r},"
+                #         f"结束时间={args.get('end_time')!r}。"
+                #         "请基于系统提示中的当前时间换算为 "
+                #         "YYYY-MM-DD HH:MM(整日用 YYYY-MM-DD)后重试。"
+                #     )
+                
                 schedule_id = args.pop("id")
                 item = store.update(schedule_id, **args)
                 if item is None:
