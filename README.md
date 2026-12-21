@@ -16,8 +16,8 @@ personal-assistant/
 │   │   ├── config.py       # 配置加载(YAML + 环境变量覆盖)
 │   │   ├── storage.py      # SQLite 存储层(日程 + 对话历史)
 │   │   ├── tools.py        # Function Calling 工具集
-│   │   ├── agent.py        # Agent 推理循环(ReAct 风格)
-│   │   └── main.py         # FastAPI 路由
+│   │   ├── agent.py        # Agent 推理循环(ReAct 风格,写操作挂起-确认-恢复)
+│   │   └── main.py         # FastAPI 路由(/api/chat 与 /api/chat/confirm)
 │   ├── config.example.yaml # LLM 配置示例
 │   └── requirements.txt
 └── frontend/               # Next.js 前端
@@ -89,6 +89,7 @@ docker compose up -d --build
 - ✅ LLM 调用失败 / 超时的降级提示
 - ✅ **冲突检测**:添加日程时代码精确检测时间重叠,发现冲突即中断写入,Agent 向用户说明冲突并给出"仍然添加 / 换时间 / 取消"选项,仅在用户确认后以 `force=true` 写入;前端工具轨迹中冲突高亮显示
 - ✅ **主动消歧**:修改/删除匹配到多条候选且用户表述无法唯一确定时,Agent 列出编号列表询问,不擅自选择
+- ✅ **写操作确认卡片**:`add_schedule` / `update_schedule` / `delete_schedule` 执行前,聊天中弹出卡片展示操作明细(操作类型、时间、地点,修改/删除还会显示目标日程),由用户确认后才落库;点「返回修改」则取消操作并把用户原话回填输入框,编辑后重新发送;用户改用文字直接回复时旧卡片自动过期,不会被误执行
 - ✅ **日历视图**:左侧日程面板支持"列表 / 日历"切换,月历网格可翻月,事件按日聚合展示
 
 ## 运行测试
@@ -98,33 +99,41 @@ docker compose up -d --build
 ```bash
 cd backend
 pip install -r requirements-dev.txt   # 在 requirements.txt 基础上加 pytest + httpx
-python -m pytest -v                   # 56 个用例
+python -m pytest -v                   # 63 个用例
 ```
 
 | 文件 | 类型 | 覆盖内容 |
 |---|---|---|
 | `tests/test_functions.py` | 函数功能测试 | 存储层 CRUD、时间段/关键词过滤、重叠检测边界、工具分发层(冲突拒绝 / force 绕过 / 空结果 / 无效 id)、对话历史、System Prompt、配置加载与 endpoint 归一化 |
-| `tests/test_integration.py` | 集成测试 | 脚本化 FakeLLM 替换 OpenAI client,经 FastAPI TestClient 走完整链路:示例场景、冲突确认流、多步推理(先查后删)、LLM 超时/报错降级、迭代上限兜底 |
+| `tests/test_integration.py` | 集成测试 | 脚本化 FakeLLM 替换 OpenAI client,经 FastAPI TestClient 走完整链路:示例场景、冲突确认流、多步推理(先查后删)、**确认卡片流(挂起不落库 / 确认写入 / 取消回喂 / 过期防护 / force 跳过卡片)**、LLM 超时/报错降级、迭代上限兜底 |
 
 ## TODO
 
 - SSE 流式输出(打字机效果 + 工具调用过程实时可见)
 - 提醒通知(到期弹窗)
-- 结构化确认卡片(冲突/消歧的按钮式确认,替代纯文本问答)
-- 页面设置选项，可以用来实时更换LLM Provider
+- 页面设置选项，可以用来实时更换LLM Provider，语言等
 
 ## 对话示例
 
 ```
 用户:明天下午3点我和老王在会议室A开会
+Agent:(调用 add_schedule 前挂起)弹出确认卡片:
+     ┌─ 添加日程 ─────────────────┐
+     │ 开始时间  2026-09-05 15:00  │
+     │ 标题      和老王在会议室A开会│
+     │ [确认执行]  [返回修改]       │
+     └─────────────────────────────┘
+用户:(点击「确认执行」)
 Agent:好的,已为您添加日程:2026-09-05 15:00,与老王在会议室A开会。
 
 用户:把和老王的会改到后天上午10点
-Agent:(先调用 query_schedules 找到目标,再调用 update_schedule)
+Agent:(先调用 query_schedules 找到目标,update_schedule 挂起弹卡片,用户确认后执行)
 已将「与老王在会议室A开会」的时间修改为 2026-09-06 10:00,地点不变。
 
 用户:删掉后天那个会
-Agent:已删除日程:2026-09-06 10:00 与老王在会议室A开会。
+Agent:(定位日程后弹出删除确认卡片)
+用户:(点击「返回修改」)
+Agent:好的,已取消本次删除。      ← 同时原话回填输入框,可编辑后重新发送
 ```
 
 
